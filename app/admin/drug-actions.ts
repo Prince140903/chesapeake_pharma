@@ -53,50 +53,58 @@ export async function fetchDrugsAction(): Promise<DrugActionResponse<AdminDrug[]
       };
     }
 
-    const { data, error } = await supabase
+    const BATCH_SIZE = 1000;
+
+    // Fetch first batch with exact count so we know how many remaining batches to fetch in parallel
+    const firstBatch = await supabase
       .from("drugs")
-      .select("*, drug_references(*)")
-      .order("created_at", { ascending: false });
+      .select("*, drug_references(*)", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(0, BATCH_SIZE - 1);
 
-    if (error) {
-      const fallback = await supabase
+    let allRows: any[] = [];
+
+    if (firstBatch.error) {
+      // Fallback without joined drug_references
+      const fallbackFirst = await supabase
         .from("drugs")
-        .select("*")
-        .order("created_at", { ascending: false });
+        .select("*", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .range(0, BATCH_SIZE - 1);
 
-      if (fallback.error) {
+      if (fallbackFirst.error) {
         return {
           success: false,
-          error: fallback.error.message
+          error: fallbackFirst.error.message
         };
       }
 
-      const drugIds = (fallback.data || []).map((d: any) => d.id);
-      let refMap: Record<string, any[]> = {};
-      if (drugIds.length > 0) {
-        const { data: refData } = await supabase
-          .from("drug_references")
-          .select("*")
-          .in("drug_id", drugIds)
-          .order("reference_order", { ascending: true });
-        if (refData) {
-          refData.forEach((ref: any) => {
-            if (!refMap[ref.drug_id]) refMap[ref.drug_id] = [];
-            refMap[ref.drug_id].push(ref);
-          });
+      allRows = fallbackFirst.data || [];
+      const totalCount = fallbackFirst.count ?? allRows.length;
+
+      if (totalCount > BATCH_SIZE) {
+        const remainingPromises = [];
+        for (let offset = BATCH_SIZE; offset < totalCount; offset += BATCH_SIZE) {
+          remainingPromises.push(
+            supabase
+              .from("drugs")
+              .select("*")
+              .order("created_at", { ascending: false })
+              .range(offset, offset + BATCH_SIZE - 1)
+          );
+        }
+        const remainingResults = await Promise.all(remainingPromises);
+        for (const res of remainingResults) {
+          if (res.data) {
+            allRows = allRows.concat(res.data);
+          }
         }
       }
 
-      const drugs = (fallback.data || []).map((drug: any) => ({
+      const drugs = allRows.map((drug: any) => ({
         ...drug,
         route: drug.route,
-        references: (refMap[drug.id] || []).map((ref: any) => ({
-          id: ref.id,
-          source: ref.source || "reference",
-          title: ref.reference_value || ref.title || "",
-          year: ref.year || "",
-          url: ref.url || ""
-        }))
+        references: []
       }));
 
       return {
@@ -105,8 +113,30 @@ export async function fetchDrugsAction(): Promise<DrugActionResponse<AdminDrug[]
       };
     }
 
-    // Map database records to AdminDrug format (route -> route)
-    const drugs = (data || []).map((drug: any) => ({
+    allRows = firstBatch.data || [];
+    const totalCount = firstBatch.count ?? allRows.length;
+
+    if (totalCount > BATCH_SIZE) {
+      const remainingPromises = [];
+      for (let offset = BATCH_SIZE; offset < totalCount; offset += BATCH_SIZE) {
+        remainingPromises.push(
+          supabase
+            .from("drugs")
+            .select("*, drug_references(*)")
+            .order("created_at", { ascending: false })
+            .range(offset, offset + BATCH_SIZE - 1)
+        );
+      }
+      const remainingResults = await Promise.all(remainingPromises);
+      for (const res of remainingResults) {
+        if (res.data) {
+          allRows = allRows.concat(res.data);
+        }
+      }
+    }
+
+    // Map database records to AdminDrug format
+    const drugs = allRows.map((drug: any) => ({
       ...drug,
       route: drug.route,
       references: (drug.drug_references || []).map((ref: any) => ({
@@ -679,55 +709,61 @@ export async function fetchPortalDrugsAction(): Promise<DrugActionResponse<Admin
     });
     const allowedDatasets = Array.from(datasetSet);
 
-    // 7. Fetch drugs belonging only to the user's authorized datasets with references
-    const { data, error } = await supabase
+    // 7. Fetch drugs belonging only to the user's authorized datasets with references in parallel 1000-row batches
+    const BATCH_SIZE = 1000;
+
+    const firstBatch = await supabase
       .from("drugs")
-      .select("*, drug_references(*)")
+      .select("*, drug_references(*)", { count: "exact" })
       .in("dataset_type", allowedDatasets)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .range(0, BATCH_SIZE - 1);
 
-    if (error) {
+    let allRows: any[] = [];
+
+    if (firstBatch.error) {
       // Fallback if join or relationship has an issue: fetch drugs without join
-      const fallback = await supabase
+      const fallbackFirst = await supabase
         .from("drugs")
-        .select("*")
+        .select("*", { count: "exact" })
         .in("dataset_type", allowedDatasets)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .range(0, BATCH_SIZE - 1);
 
-      if (fallback.error) {
+      if (fallbackFirst.error) {
         return {
           success: false,
-          error: fallback.error.message
+          error: fallbackFirst.error.message
         };
       }
 
-      // Try fetching references separately for fallback
-      const drugIds = (fallback.data || []).map((d: any) => d.id);
-      let refMap: Record<string, any[]> = {};
-      if (drugIds.length > 0) {
-        const { data: refData } = await supabase
-          .from("drug_references")
-          .select("*")
-          .in("drug_id", drugIds)
-          .order("reference_order", { ascending: true });
-        if (refData) {
-          refData.forEach((ref: any) => {
-            if (!refMap[ref.drug_id]) refMap[ref.drug_id] = [];
-            refMap[ref.drug_id].push(ref);
-          });
+      allRows = fallbackFirst.data || [];
+      const totalCount = fallbackFirst.count ?? allRows.length;
+
+      if (totalCount > BATCH_SIZE) {
+        const remainingPromises = [];
+        for (let offset = BATCH_SIZE; offset < totalCount; offset += BATCH_SIZE) {
+          remainingPromises.push(
+            supabase
+              .from("drugs")
+              .select("*")
+              .in("dataset_type", allowedDatasets)
+              .order("created_at", { ascending: false })
+              .range(offset, offset + BATCH_SIZE - 1)
+          );
+        }
+        const remainingResults = await Promise.all(remainingPromises);
+        for (const res of remainingResults) {
+          if (res.data) {
+            allRows = allRows.concat(res.data);
+          }
         }
       }
 
-      const drugs = (fallback.data || []).map((drug: any) => ({
+      const drugs = allRows.map((drug: any) => ({
         ...drug,
         route: drug.route,
-        references: (refMap[drug.id] || []).map((ref: any) => ({
-          id: ref.id,
-          source: ref.source || "reference",
-          title: ref.reference_value || ref.title || "",
-          year: ref.year || "",
-          url: ref.url || ""
-        }))
+        references: []
       }));
 
       return {
@@ -736,8 +772,31 @@ export async function fetchPortalDrugsAction(): Promise<DrugActionResponse<Admin
       };
     }
 
+    allRows = firstBatch.data || [];
+    const totalCount = firstBatch.count ?? allRows.length;
+
+    if (totalCount > BATCH_SIZE) {
+      const remainingPromises = [];
+      for (let offset = BATCH_SIZE; offset < totalCount; offset += BATCH_SIZE) {
+        remainingPromises.push(
+          supabase
+            .from("drugs")
+            .select("*, drug_references(*)")
+            .in("dataset_type", allowedDatasets)
+            .order("created_at", { ascending: false })
+            .range(offset, offset + BATCH_SIZE - 1)
+        );
+      }
+      const remainingResults = await Promise.all(remainingPromises);
+      for (const res of remainingResults) {
+        if (res.data) {
+          allRows = allRows.concat(res.data);
+        }
+      }
+    }
+
     // 8. Map database records to AdminDrug format
-    const drugs = (data || []).map((drug: any) => ({
+    const drugs = allRows.map((drug: any) => ({
       ...drug,
       route: drug.route,
       references: (drug.drug_references || []).map((ref: any) => ({

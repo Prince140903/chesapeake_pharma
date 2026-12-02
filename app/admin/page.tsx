@@ -20,7 +20,7 @@ import {
 import { useAdmin } from "@/components/admin/admin-context";
 
 export default function AdminDashboardPage() {
-  const { drugs, accessRequests, subscriptions, imports, approveAccessRequest, rejectAccessRequest } = useAdmin();
+  const { drugs, isLoadingDrugs, accessRequests, subscriptions, imports, approveAccessRequest, rejectAccessRequest } = useAdmin();
 
   // Metrics calculations from state
   const totalDb1 = drugs.filter((d) => d.dataset_type === "DB1").length;
@@ -80,7 +80,11 @@ export default function AdminDashboardPage() {
             </span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold text-[#0B2D45]">{totalDb1}</span>
+            {isLoadingDrugs ? (
+              <span className="inline-block h-8 w-16 animate-pulse rounded bg-slate-200" />
+            ) : (
+              <span className="text-3xl font-extrabold text-[#0B2D45]">{totalDb1}</span>
+            )}
             <span className="text-[11px] font-medium text-slate-500">records</span>
           </div>
           <div className="mt-3 flex items-center justify-between text-xs border-t border-[#DCE6EB] pt-3">
@@ -103,7 +107,11 @@ export default function AdminDashboardPage() {
             </span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-extrabold text-[#0B2D45]">{totalDb2}</span>
+            {isLoadingDrugs ? (
+              <span className="inline-block h-8 w-20 animate-pulse rounded bg-slate-200" />
+            ) : (
+              <span className="text-3xl font-extrabold text-[#0B2D45]">{totalDb2}</span>
+            )}
             <span className="text-[11px] font-medium text-slate-500">records</span>
           </div>
           <div className="mt-3 flex items-center justify-between text-xs border-t border-[#DCE6EB] pt-3">

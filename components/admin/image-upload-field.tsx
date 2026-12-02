@@ -52,7 +52,7 @@ export function ImageUploadField({
         onChange(res.data.url);
         setUploadStatus({
           type: "success",
-          message: "Uploaded to Supabase Storage successfully!"
+          message: "Uploaded to Database Storage successfully!"
         });
       } else {
         setUploadStatus({
@@ -112,7 +112,7 @@ export function ImageUploadField({
           onClick={() => fileInputRef.current?.click()}
           disabled={uploading}
           className="focus-ring inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#EAF7F8] hover:bg-[#D5EEF2] border border-[#BCE1E4] text-[#135C70] text-xs font-semibold shrink-0 transition active:scale-[0.98] disabled:opacity-50"
-          title="Upload new image to Supabase Storage"
+          title="Upload new image to Database Storage"
         >
           {uploading ? (
             <>

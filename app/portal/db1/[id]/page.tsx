@@ -20,7 +20,7 @@ export default function DB1DetailPage() {
           </h1>
           <p className="mt-3 text-muted">
             This detail view is ready to render all populated DB1 fields and
-            references after Supabase access rules are connected.
+            references after Database access rules are connected.
           </p>
         </div>
       </div>

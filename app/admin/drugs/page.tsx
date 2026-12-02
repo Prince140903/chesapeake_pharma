@@ -59,7 +59,7 @@ function dateKey(dateStr: string | undefined | null): string {
 }
 
 export default function AdminDrugsPage() {
-  const { drugs, addDrug, updateDrug, deleteDrug } = useAdmin();
+  const { drugs, isLoadingDrugs, addDrug, updateDrug, deleteDrug } = useAdmin();
 
   const [activeDataset, setActiveDataset] = useState<"DB1" | "DB2">("DB1");
   const [searchQuery, setSearchQuery] = useState("");
@@ -626,7 +626,16 @@ export default function AdminDrugsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#DCE6EB]">
-              {paginatedDrugs.length === 0 ? (
+              {isLoadingDrugs ? (
+                <tr>
+                  <td colSpan={8} className="px-6 py-12 text-center text-slate-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#42B7B9] border-t-transparent" />
+                      <span className="text-xs font-medium">Loading {activeDataset} drug records...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : paginatedDrugs.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
                     No {activeDataset} drug records match the current filters.

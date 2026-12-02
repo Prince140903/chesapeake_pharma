@@ -50,7 +50,7 @@ export function MultiImageUploadField({
         onChange([...images, ...newUrls]);
         setStatusMessage({
           type: "success",
-          text: `Successfully uploaded ${newUrls.length} image(s) to Supabase Storage!`
+          text: `Successfully uploaded ${newUrls.length} image(s) to Database Storage!`
         });
       } else {
         setStatusMessage({

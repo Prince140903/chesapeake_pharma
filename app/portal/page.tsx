@@ -514,7 +514,7 @@ export default function PortalPage() {
               <h3 className="mt-4 text-lg font-semibold text-navy">
                 Loading drug database...
               </h3>
-              <p className="mt-2 text-muted">Fetching data from Supabase</p>
+              <p className="mt-2 text-muted">Fetching data from Database</p>
             </div>
           )}
 

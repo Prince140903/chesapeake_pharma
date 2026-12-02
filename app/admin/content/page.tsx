@@ -348,8 +348,8 @@ export default function AdminContentPage() {
                       hero: { ...homeData.hero, banner_image: url },
                     })
                   }
-                  placeholder="/assets/banner.png or https://...supabase.co/..."
-                  hint="Enter URL or upload a file directly to Supabase Storage"
+                  placeholder="/assets/banner.png or https://...database.co/..."
+                  hint="Enter URL or upload a file directly to Database Storage"
                 />
               </div>
 
@@ -373,7 +373,7 @@ export default function AdminContentPage() {
                       },
                     })
                   }
-                  hint="Upload multiple images to Supabase Storage to display an image sequence in the hero banner slider."
+                  hint="Upload multiple images to Database Storage to display an image sequence in the hero banner slider."
                 />
               </div>
 
@@ -621,7 +621,7 @@ export default function AdminContentPage() {
                       },
                     })
                   }
-                  hint="Upload images directly to Supabase Storage or edit URLs. Responsive slider shows 1/2 on mobile and 3/4 on large screens."
+                  hint="Upload images directly to Database Storage or edit URLs. Responsive slider shows 1/2 on mobile and 3/4 on large screens."
                 />
               </div>
             </div>

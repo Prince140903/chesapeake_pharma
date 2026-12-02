@@ -61,6 +61,7 @@ interface AdminContextType {
 
   // Data lists
   drugs: AdminDrug[];
+  isLoadingDrugs: boolean;
   users: AdminUser[];
   subscriptions: AdminSubscription[];
   imports: AdminImportJob[];
@@ -98,6 +99,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false); // default to unauthenticated; require login
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [drugs, setDrugs] = useState<AdminDrug[]>([]);
+  const [isLoadingDrugs, setIsLoadingDrugs] = useState<boolean>(true);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [subscriptions, setSubscriptions] = useState<AdminSubscription[]>([]);
   const [imports, setImports] = useState<AdminImportJob[]>([]);
@@ -159,6 +161,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         console.error("Auth hydration error:", error);
       } finally {
+        setIsLoadingDrugs(false);
         setIsHydrated(true);
       }
     };
@@ -629,6 +632,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         logout,
         toggleAuthForReview,
         drugs,
+        isLoadingDrugs,
         users,
         subscriptions,
         imports,
