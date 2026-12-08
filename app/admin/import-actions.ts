@@ -469,13 +469,22 @@ export async function getImportHistoryAction(): Promise<
       };
     }
 
-    const { data, error } = await supabase
+    const adminClient = createAdminServiceClient();
+    if (!adminClient) {
+      return {
+        success: false,
+        error: "Service role client not configured"
+      };
+    }
+
+    const { data, error } = await adminClient
       .from("import_jobs")
       .select("*")
       .order("created_at", { ascending: false })
       .limit(50);
 
     if (error) {
+      console.error("[getImportHistoryAction] Failed to fetch import_jobs:", error);
       return {
         success: false,
         error: `Could not fetch import history: ${error.message}`

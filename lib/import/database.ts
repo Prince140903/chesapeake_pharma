@@ -94,6 +94,7 @@ export async function insertDrugReferences(
 
   const client = createAdminServiceClient();
   if (!client) {
+    console.error("[recordImportJob] Service role client not configured");
     return { success: false, error: "Service role client not configured" };
   }
 
@@ -290,6 +291,7 @@ export async function recordImportJob(
 ): Promise<{ success: boolean; jobId?: string; error?: string }> {
   const client = createAdminServiceClient();
   if (!client) {
+    console.error("[recordImportJob] Service role client not configured");
     return { success: false, error: "Service role client not configured" };
   }
 
@@ -301,7 +303,7 @@ export async function recordImportJob(
           error_count: jobData.failed_count,
           timestamp: new Date().toISOString()
         }
-      : null;
+      : {};
 
     const now = new Date().toISOString();
 
@@ -312,7 +314,7 @@ export async function recordImportJob(
         dataset_type: jobData.dataset_type,
         file_name: jobData.file_name,
         file_format: jobData.file_format,
-        import_mode: jobData.matching_strategy === "drug_name_company" ? "insert_only" : "match_by_id",
+        import_mode: jobData.matching_strategy === "drug_name_company" ? "insert" : "upsert",
         status: jobData.status,
         total_rows: jobData.total_rows,
         inserted_rows: jobData.inserted_count,
@@ -328,14 +330,16 @@ export async function recordImportJob(
       .single();
 
     if (error) {
+      console.error("[recordImportJob] Failed to insert into import_jobs:", error);
       // If import_jobs table doesn't exist or has schema issues, still return success
       // to not fail the import process - the history will just not be recorded
-      return { success: true };
+      return { success: true, error: error.message };
     }
 
     return { success: true, jobId: data?.id };
   } catch (err) {
-    return { success: true }; // Don't fail the import if recording fails
+    console.error("[recordImportJob] Unexpected error:", err);
+    return { success: true, error: String(err) }; // Don't fail the import if recording fails
   }
 }
 
