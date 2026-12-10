@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { parseUploadedFile, suggestColumnMappings, validateRequiredMappings } from "@/lib/import/file-parser";
 import { getDatasetColumns, DatasetType } from "@/lib/import/schema";
 import { validateRows, detectDuplicates, generateValidationSummary } from "@/lib/import/validation";
-import { insertDrugsInBatches, recordImportJob, checkDrugsTable, getExistingDrugs } from "@/lib/import/database";
+import { insertDrugsInBatches, recordImportJob, checkDrugsTable, getExistingDrugs, findMatchingDrug, diffDrugRecord, FieldChange } from "@/lib/import/database";
 
 export interface ServerActionResponse<T = any> {
   success: boolean;
@@ -191,6 +191,15 @@ export async function validateMappingsAndPreviewAction(
     totalValid: number;
     totalInvalid: number;
     duplicatesWithinBatch: number;
+    newCount: number;
+    modifiedCount: number;
+    unchangedCount: number;
+    modifiedRows: Array<{
+      rowNumber: number;
+      drugName: string;
+      company: string;
+      changes: FieldChange[];
+    }>;
     summary: string;
     summaryStatus: "success" | "warning" | "error";
   }>
@@ -236,6 +245,36 @@ export async function validateMappingsAndPreviewAction(
     // Detect duplicates within batch
     const { duplicates } = detectDuplicates(validation.validRows, "drug_name_company");
 
+    // Compare valid rows against existing database records
+    const existingDrugs = await getExistingDrugs(datasetType);
+    let newCount = 0;
+    let unchangedCount = 0;
+    const modifiedRows: Array<{
+      rowNumber: number;
+      drugName: string;
+      company: string;
+      changes: FieldChange[];
+    }> = [];
+
+    validation.validRows.forEach((row, index) => {
+      const existing = findMatchingDrug(row, existingDrugs, "drug_name_company");
+      if (!existing) {
+        newCount++;
+      } else {
+        const changes = diffDrugRecord(row, existing);
+        if (changes.length > 0) {
+          modifiedRows.push({
+            rowNumber: row.rowNumber ?? index + 1,
+            drugName: String(row.drug_name || ""),
+            company: String(row.company || ""),
+            changes
+          });
+        } else {
+          unchangedCount++;
+        }
+      }
+    });
+
     // Generate summary
     const { summary, status } = generateValidationSummary(
       validation.totalValid,
@@ -258,6 +297,10 @@ export async function validateMappingsAndPreviewAction(
         totalValid: validation.totalValid,
         totalInvalid: validation.totalInvalid,
         duplicatesWithinBatch: duplicates.length,
+        newCount,
+        modifiedCount: modifiedRows.length,
+        unchangedCount,
+        modifiedRows: modifiedRows.slice(0, 100),
         summary,
         summaryStatus: status
       }
@@ -382,8 +425,8 @@ export async function executeImportAction(
       };
     }
 
-    // Insert valid rows (incomplete rows with only warnings are already filtered out)
-    const importResult = await insertDrugsInBatches(validation.validRows, datasetType);
+    // Insert new rows and update modified existing rows
+    const importResult = await insertDrugsInBatches(validation.validRows, datasetType, 50, true);
 
     // Record import job
     const fileFormat = session.parsedData?.fileType || "csv";
@@ -417,7 +460,7 @@ export async function executeImportAction(
         errors: importResult.errors.map((e) => e.message)
       },
       message: importResult.success
-        ? `Successfully imported ${importResult.insertedCount} drug records to ${datasetType}`
+        ? `Import complete for ${datasetType}: ${importResult.insertedCount} inserted, ${importResult.updatedCount} updated, ${importResult.skippedCount} unchanged`
         : `Import completed with errors`
     };
   } catch (err) {

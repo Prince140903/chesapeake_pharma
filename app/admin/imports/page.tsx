@@ -60,6 +60,15 @@ export default function AdminImportsPage() {
     totalValid: number;
     totalInvalid: number;
     duplicatesWithinBatch: number;
+    newCount?: number;
+    modifiedCount?: number;
+    unchangedCount?: number;
+    modifiedRows?: Array<{
+      rowNumber: number;
+      drugName: string;
+      company: string;
+      changes: Array<{ field: string; oldValue: any; newValue: any }>;
+    }>;
     summary: string;
     summaryStatus: "success" | "warning" | "error";
   } | null>(null);
@@ -686,6 +695,47 @@ export default function AdminImportsPage() {
                   </div>
                 </div>
 
+                {(previewData.newCount !== undefined || previewData.modifiedCount !== undefined) && (
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-lg bg-emerald-50 p-2">
+                      <p className="text-[10px] uppercase font-bold text-emerald-800">New</p>
+                      <p className="text-base font-bold text-emerald-900">{previewData.newCount ?? 0}</p>
+                    </div>
+                    <div className="rounded-lg bg-blue-50 p-2">
+                      <p className="text-[10px] uppercase font-bold text-blue-800">Modified</p>
+                      <p className="text-base font-bold text-blue-900">{previewData.modifiedCount ?? 0}</p>
+                    </div>
+                    <div className="rounded-lg bg-slate-100 p-2">
+                      <p className="text-[10px] uppercase font-bold text-slate-600">Unchanged</p>
+                      <p className="text-base font-bold text-slate-800">{previewData.unchangedCount ?? 0}</p>
+                    </div>
+                  </div>
+                )}
+
+                {previewData.modifiedRows && previewData.modifiedRows.length > 0 && (
+                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
+                    <p className="font-bold text-blue-900 mb-2">
+                      Modified Records ({previewData.modifiedCount ?? previewData.modifiedRows.length}):
+                    </p>
+                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                      {previewData.modifiedRows.map((row, i) => (
+                        <div key={i} className="text-[11px] text-blue-900 bg-white/70 rounded p-2 border border-blue-100">
+                          <p className="font-semibold">
+                            Row {row.rowNumber}: {row.drugName} ({row.company})
+                          </p>
+                          <div className="mt-1 space-y-0.5 text-[10px] text-blue-800 font-mono">
+                            {row.changes.map((c, j) => (
+                              <p key={j}>
+                                {c.field}: &quot;{String(c.oldValue ?? "")}&quot; → &quot;{String(c.newValue ?? "")}&quot;
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {previewData.invalidRows.length > 0 && (
                   <div className="rounded-lg border border-red-200 bg-red-50 p-3">
                     <p className="font-bold text-red-900 mb-2">Invalid Rows:</p>
@@ -714,8 +764,17 @@ export default function AdminImportsPage() {
                     <option value="drug_name_company">Match by Drug Name + Company</option>
                     <option value="compound_id">Match by Compound ID (if available)</option>
                   </select>
-                  <p className="text-[10px] text-slate-500">Duplicates will be skipped during import.</p>
+                  <p className="text-[10px] text-slate-500">New records will be inserted, modified records will be updated, and unchanged records will be skipped.</p>
                 </div>
+
+                {(previewData.newCount ?? 0) === 0 && (previewData.modifiedCount ?? 0) === 0 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 flex items-start gap-2 text-amber-900">
+                    <AlertCircle size={16} className="text-amber-700 shrink-0 mt-0.5" />
+                    <p className="text-xs font-semibold">
+                      No new or modified records detected. All rows match existing database entries, so there is nothing to import.
+                    </p>
+                  </div>
+                )}
 
                 <div className="flex justify-between pt-4 border-t border-[#DCE6EB]">
                   <button
@@ -727,8 +786,12 @@ export default function AdminImportsPage() {
                   </button>
                   <button
                     onClick={() => setStep(4)}
-                    disabled={isProcessing || previewData.totalValid === 0}
-                    className="flex items-center gap-1.5 rounded-lg bg-[#135C70] px-4 py-2 font-bold text-white hover:bg-[#0B3B48] disabled:opacity-50"
+                    disabled={
+                      isProcessing ||
+                      previewData.totalValid === 0 ||
+                      ((previewData.newCount ?? 0) === 0 && (previewData.modifiedCount ?? 0) === 0)
+                    }
+                    className="flex items-center gap-1.5 rounded-lg bg-[#135C70] px-4 py-2 font-bold text-white hover:bg-[#0B3B48] disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <span>Ready to Import</span>
                     <ChevronRight size={15} />

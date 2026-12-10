@@ -52,24 +52,43 @@ export async function checkDrugsTable(): Promise<{
  */
 export async function getExistingDrugs(
   datasetType: DatasetType
-): Promise<Array<{ id: string; drug_name: string; company: string }>> {
+): Promise<Array<Record<string, any> & { id: string; drug_name: string; company: string }>> {
   const client = createAdminServiceClient();
   if (!client) {
     return [];
   }
 
   try {
-    const { data, error } = await client
-      .from("drugs")
-      .select("id, drug_name, company")
-      .eq("dataset_type", datasetType);
+    const allDrugs: Array<Record<string, any> & { id: string; drug_name: string; company: string }> = [];
+    const pageSize = 1000;
+    let from = 0;
 
-    if (error) {
-      console.error("Error fetching existing drugs:", error);
-      return [];
+    while (true) {
+      const { data, error } = await client
+        .from("drugs")
+        .select("*")
+        .eq("dataset_type", datasetType)
+        .range(from, from + pageSize - 1);
+
+      if (error) {
+        console.error("Error fetching existing drugs:", error);
+        return allDrugs;
+      }
+
+      if (!data || data.length === 0) {
+        break;
+      }
+
+      allDrugs.push(...data);
+
+      if (data.length < pageSize) {
+        break;
+      }
+
+      from += pageSize;
     }
 
-    return data || [];
+    return allDrugs;
   } catch (err) {
     console.error("Error fetching existing drugs:", err);
     return [];
@@ -147,13 +166,54 @@ export function findMatchingDrug(
   return null;
 }
 
+export interface FieldChange {
+  field: string;
+  oldValue: any;
+  newValue: any;
+}
+
 /**
- * Insert drugs in batches with their references
+ * Normalize a value for comparison (treats null, undefined, and empty string as equivalent)
+ */
+function normalizeCompareValue(val: any): string {
+  if (val === null || val === undefined) return "";
+  if (Array.isArray(val)) return val.map((v) => String(v).trim()).join(", ");
+  return String(val).trim();
+}
+
+/**
+ * Compare uploaded row fields against an existing database drug record
+ */
+export function diffDrugRecord(
+  uploadedRow: Record<string, any>,
+  existingDrug: Record<string, any>
+): FieldChange[] {
+  const changes: FieldChange[] = [];
+  const ignoredKeys = new Set(["id", "created_at", "updated_at", "dataset_type", "references", "rowNumber"]);
+
+  for (const [key, newVal] of Object.entries(uploadedRow)) {
+    if (ignoredKeys.has(key)) continue;
+    const oldVal = existingDrug[key];
+    if (normalizeCompareValue(newVal) !== normalizeCompareValue(oldVal)) {
+      changes.push({
+        field: key,
+        oldValue: oldVal ?? null,
+        newValue: newVal ?? null
+      });
+    }
+  }
+
+  return changes;
+}
+
+/**
+ * Insert drugs in batches with their references (optionally updating modified existing records)
  */
 export async function insertDrugsInBatches(
   rows: Array<Record<string, any> & { references?: Array<{ source: string; title: string; year?: string; url?: string }> }>,
   datasetType: DatasetType,
-  batchSize: number = 50
+  batchSize: number = 50,
+  updateExisting: boolean = false
 ): Promise<ImportResult> {
   const client = createAdminServiceClient();
   if (!client) {
@@ -190,8 +250,50 @@ export async function insertDrugsInBatches(
       const existing = findMatchingDrug(row, existingDrugs, "drug_name_company");
 
       if (existing) {
-        // Skip duplicates for now (insert_only mode)
-        result.skippedCount++;
+        if (!updateExisting) {
+          // Skip duplicates (insert_only mode)
+          result.skippedCount++;
+        } else {
+          const { references, ...drugData } = row;
+          const changes = diffDrugRecord(drugData, existing);
+
+          if (changes.length === 0) {
+            result.skippedCount++;
+          } else {
+            const updatePayload: Record<string, any> = {};
+            for (const change of changes) {
+              updatePayload[change.field] = change.newValue;
+            }
+            updatePayload.updated_at = new Date().toISOString();
+
+            const { error: updateError } = await client
+              .from("drugs")
+              .update(updatePayload)
+              .eq("id", existing.id);
+
+            if (updateError) {
+              result.success = false;
+              result.failedCount++;
+              result.errors.push({
+                message: `Failed to update "${existing.drug_name}": ${updateError.message}`
+              });
+            } else {
+              result.updatedCount++;
+              if (references && references.length > 0) {
+                await client.from("drug_references").delete().eq("drug_id", existing.id);
+                const refsToInsert = references.map((ref: any, idx: number) => ({
+                  source: "import",
+                  title: typeof ref === "string" ? ref : (ref.title || String(ref)),
+                  reference_order: idx + 1
+                }));
+                const refResult = await insertDrugReferences(existing.id, refsToInsert);
+                if (!refResult.success) {
+                  console.warn(`Failed to update references for drug ${existing.id}:`, refResult.error);
+                }
+              }
+            }
+          }
+        }
       } else {
         // Separate references from drug data
         const { references, ...drugData } = row;
