@@ -1,22 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { formatUSDate, formatUSTime } from "@/lib/timezone";
+import { verifyAdminSession } from "@/lib/supabase/admin-auth";
 
 async function sendEmailJS(
   templateId: string | undefined,
   templateParams: Record<string, unknown>
 ) {
-  const serviceId = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID;
-  const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY;
+  const serviceId =
+    process.env.EMAILJS_SERVICE_ID;
+  const publicKey =
+    process.env.EMAILJS_PUBLIC_KEY;
 
   if (!serviceId || !templateId || !publicKey) {
     throw new Error(
-      "EmailJS is not configured. Please set NEXT_PUBLIC_EMAILJS_SERVICE_ID, NEXT_PUBLIC_EMAILJS_PUBLIC_KEY, and the template IDs in .env."
+      "EmailJS is not configured. Please set EMAILJS_SERVICE_ID, EMAILJS_PUBLIC_KEY, and the template IDs in .env."
     );
   }
 
   const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(10000),
     body: JSON.stringify({
       service_id: serviceId,
       template_id: templateId,
@@ -72,8 +76,7 @@ export async function POST(request: NextRequest) {
       }
 
       const templateId =
-        process.env.NEXT_PUBLIC_EMAILJS_REQUEST_TEMPLATE_ID ||
-        process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID;
+        process.env.EMAILJS_REQUEST_TEMPLATE_ID;
 
       const nowIso = new Date().toISOString();
       const result = await sendEmailJS(templateId, {
@@ -101,7 +104,8 @@ export async function POST(request: NextRequest) {
       }
 
       // Send acknowledgement auto-reply to the client using the Contact Ack template
-      const ackTemplateId = process.env.NEXT_PUBLIC_EMAILJS_CONTACT_ACK_TEMPLATE_ID;
+      const ackTemplateId =
+        process.env.EMAILJS_CONTACT_ACK_TEMPLATE_ID;
       if (ackTemplateId && requestData.email) {
         const ackResult = await sendEmailJS(ackTemplateId, {
           to_email: requestData.email,
@@ -127,13 +131,27 @@ export async function POST(request: NextRequest) {
 
     // 2. Dynamic decision email (approval or rejection) using a single EmailJS template
     if (type === "approval" || type === "rejection") {
+      const internalSecret = request.headers.get("x-internal-secret");
+      const hasValidInternalSecret =
+        Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY) &&
+        internalSecret === process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      if (!hasValidInternalSecret) {
+        const auth = await verifyAdminSession();
+        if (!auth.isAuthenticated) {
+          return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+        if (!auth.isAdmin) {
+          return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        }
+      }
+
       const isApproved = type === "approval";
 
       if (isApproved) {
         if (
           !email ||
           !fullName ||
-          !password ||
           !databases ||
           !startDate ||
           !endDate ||
@@ -153,7 +171,8 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const templateId = process.env.NEXT_PUBLIC_EMAILJS_DECISION_TEMPLATE_ID;
+      const templateId =
+        process.env.EMAILJS_DECISION_TEMPLATE_ID;
 
       let durationDays = 0;
       if (isApproved) {
@@ -183,7 +202,7 @@ export async function POST(request: NextRequest) {
             ? "DB1 and DB2"
             : databases
           : "",
-        password: isApproved ? password : "",
+        recovery_link: isApproved ? body.recoveryLink || loginLink : "",
         login_link: isApproved ? loginLink : "",
         start_date: isApproved ? formatUSDate(startDate) : "",
         end_date: isApproved ? formatUSDate(endDate) : "",

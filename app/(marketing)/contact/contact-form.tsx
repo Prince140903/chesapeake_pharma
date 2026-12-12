@@ -10,6 +10,9 @@ export function ContactForm({ content }: { content: ContactPageContent }) {
   const [email, setEmail] = useState("");
   const [organization, setOrganization] = useState("");
   const [message, setMessage] = useState("");
+  const [captchaA, setCaptchaA] = useState(3);
+  const [captchaB, setCaptchaB] = useState(7);
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +27,15 @@ export function ContactForm({ content }: { content: ContactPageContent }) {
       const response = await fetch("/api/send-contact-email", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, organization, message }),
+        body: JSON.stringify({
+          name,
+          email,
+          organization,
+          message,
+          captchaA,
+          captchaB,
+          captchaAnswer: Number(captchaAnswer),
+        }),
       });
 
       if (!response.ok) {
@@ -37,6 +48,9 @@ export function ContactForm({ content }: { content: ContactPageContent }) {
       setEmail("");
       setOrganization("");
       setMessage("");
+      setCaptchaAnswer("");
+      setCaptchaA(Math.floor(Math.random() * 12) + 1);
+      setCaptchaB(Math.floor(Math.random() * 12) + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -117,6 +131,18 @@ export function ContactForm({ content }: { content: ContactPageContent }) {
               onChange={(e) => setMessage(e.target.value)}
               className="input-control mt-2 resize-y"
               placeholder="Tell us what you are trying to make clearer."
+            />
+          </label>
+          <label className="mt-5 block text-sm font-semibold text-navy">
+            Security check: What is {captchaA} + {captchaB}?
+            <input
+              required
+              type="number"
+              inputMode="numeric"
+              value={captchaAnswer}
+              onChange={(e) => setCaptchaAnswer(e.target.value)}
+              className="input-control mt-2"
+              placeholder="Enter the sum"
             />
           </label>
           {error && (

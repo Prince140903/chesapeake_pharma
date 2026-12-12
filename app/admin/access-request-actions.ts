@@ -303,7 +303,10 @@ export async function rejectAccessRequestAction(
     try {
       await fetch(`${process.env.NEXT_PUBLIC_APP_URL || ""}/api/send-access-request-email`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-internal-secret": process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+        },
         body: JSON.stringify({
           type: "rejection",
           email: data.email,
@@ -615,12 +618,14 @@ export async function completeAccessApprovalAction(
       
       await fetch(`${process.env.NEXT_PUBLIC_APP_URL || ""}/api/send-access-request-email`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-internal-secret": process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+        },
         body: JSON.stringify({
           type: "approval",
           email: accessRequest.email,
           fullName: accessRequest.full_name,
-          password: tempPassword,
           recoveryLink: recoveryLink,
           databases: assignedDatabase,
           startDate: startDate.toISOString(),

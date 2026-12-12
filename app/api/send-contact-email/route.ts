@@ -5,18 +5,21 @@ async function sendEmailJS(
   templateId: string | undefined,
   templateParams: Record<string, unknown>
 ) {
-  const serviceId = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID;
-  const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY;
+  const serviceId =
+    process.env.EMAILJS_SERVICE_ID;
+  const publicKey =
+    process.env.EMAILJS_PUBLIC_KEY;
 
   if (!serviceId || !templateId || !publicKey) {
     throw new Error(
-      "EmailJS is not configured. Please set NEXT_PUBLIC_EMAILJS_SERVICE_ID, NEXT_PUBLIC_EMAILJS_PUBLIC_KEY, and the contact template IDs in .env."
+      "EmailJS is not configured. Please set EMAILJS_SERVICE_ID, EMAILJS_PUBLIC_KEY, and the contact template IDs in .env."
     );
   }
 
   const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(10000),
     body: JSON.stringify({
       service_id: serviceId,
       template_id: templateId,
@@ -42,11 +45,22 @@ async function sendEmailJS(
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { name, email, organization, message } = body;
+    const { name, email, organization, message, captchaA, captchaB, captchaAnswer } = body;
 
     if (!name || !email || !message) {
       return NextResponse.json(
         { error: "Name, email, and message are required." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      typeof captchaA !== "number" ||
+      typeof captchaB !== "number" ||
+      Number(captchaAnswer) !== captchaA + captchaB
+    ) {
+      return NextResponse.json(
+        { error: "Incorrect security check answer. Please try again." },
         { status: 400 }
       );
     }
@@ -69,7 +83,7 @@ export async function POST(request: NextRequest) {
 
     // 3. Client acknowledgement email
     const clientAckResult = await sendEmailJS(
-      process.env.NEXT_PUBLIC_EMAILJS_CONTACT_ACK_TEMPLATE_ID,
+      process.env.EMAILJS_CONTACT_ACK_TEMPLATE_ID,
       {
         ...commonParams,
         to_email: email,
@@ -89,7 +103,7 @@ export async function POST(request: NextRequest) {
 
     // 4. Owner notification email
     const ownerNotifyResult = await sendEmailJS(
-      process.env.NEXT_PUBLIC_EMAILJS_CONTACT_ADMIN_TEMPLATE_ID,
+      process.env.EMAILJS_CONTACT_ADMIN_TEMPLATE_ID,
       {
         ...commonParams,
         to_email: adminEmail,
