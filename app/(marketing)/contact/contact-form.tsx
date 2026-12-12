@@ -6,10 +6,42 @@ import { StatusLine } from "@/components/ui";
 import { ContactPageContent } from "@/lib/content-schema";
 
 export function ContactForm({ content }: { content: ContactPageContent }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [organization, setOrganization] = useState("");
+  const [message, setMessage] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const submit = (event: FormEvent) => {
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setSubmitted(true);
+    setSubmitting(true);
+    setError(null);
+    setSubmitted(false);
+
+    try {
+      const response = await fetch("/api/send-contact-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, organization, message }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to send message.");
+      }
+
+      setSubmitted(true);
+      setName("");
+      setEmail("");
+      setOrganization("");
+      setMessage("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -47,26 +79,53 @@ export function ContactForm({ content }: { content: ContactPageContent }) {
           <div className="grid gap-5 sm:grid-cols-2">
             <label className="text-sm font-semibold text-navy">
               Your name
-              <input required className="input-control mt-2" placeholder="Full name" />
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="input-control mt-2"
+                placeholder="Full name"
+              />
             </label>
             <label className="text-sm font-semibold text-navy">
               Work email
-              <input required type="email" className="input-control mt-2" placeholder="name@company.com" />
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="input-control mt-2"
+                placeholder="name@company.com"
+              />
             </label>
           </div>
           <label className="mt-5 block text-sm font-semibold text-navy">
             Organization
-            <input className="input-control mt-2" placeholder="Company or institution" />
+            <input
+              value={organization}
+              onChange={(e) => setOrganization(e.target.value)}
+              className="input-control mt-2"
+              placeholder="Company or institution"
+            />
           </label>
           <label className="mt-5 block text-sm font-semibold text-navy">
             How can we help?
             <textarea
               required
               rows={5}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
               className="input-control mt-2 resize-y"
               placeholder="Tell us what you are trying to make clearer."
             />
           </label>
+          {error && (
+            <div className="mt-5">
+              <StatusLine type="error">
+                <span>{error}</span>
+              </StatusLine>
+            </div>
+          )}
           {submitted && (
             <div className="mt-5">
               <StatusLine type="success">
@@ -76,8 +135,8 @@ export function ContactForm({ content }: { content: ContactPageContent }) {
               </StatusLine>
             </div>
           )}
-          <button className="button-primary mt-6 gap-2" type="submit">
-            Send message <Send size={16} />
+          <button disabled={submitting} className="button-primary mt-6 gap-2 disabled:opacity-60" type="submit">
+            {submitting ? "Sending..." : "Send message"} <Send size={16} />
           </button>
         </form>
       </div>

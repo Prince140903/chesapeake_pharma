@@ -1,152 +1,226 @@
 import { NextRequest, NextResponse } from "next/server";
 import { formatUSDate, formatUSTime } from "@/lib/timezone";
 
+async function sendEmailJS(
+  templateId: string | undefined,
+  templateParams: Record<string, unknown>
+) {
+  const serviceId = process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID;
+  const publicKey = process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY;
+
+  if (!serviceId || !templateId || !publicKey) {
+    throw new Error(
+      "EmailJS is not configured. Please set NEXT_PUBLIC_EMAILJS_SERVICE_ID, NEXT_PUBLIC_EMAILJS_PUBLIC_KEY, and the template IDs in .env."
+    );
+  }
+
+  const response = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      service_id: serviceId,
+      template_id: templateId,
+      user_id: publicKey,
+      template_params: templateParams,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    let errorData: unknown = errorText;
+    try {
+      errorData = JSON.parse(errorText);
+    } catch {
+      // keep raw text
+    }
+    return { ok: false, status: response.status, errorData };
+  }
+
+  return { ok: true, status: 200, errorData: null };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { type = "request", adminEmail, requestData, requestId, email, fullName, password, databases, startDate, endDate, loginLink, reason } = body;
+    const {
+      type = "request",
+      adminEmail,
+      requestData,
+      requestId,
+      email,
+      fullName,
+      password,
+      databases,
+      startDate,
+      endDate,
+      loginLink,
+      reason,
+    } = body;
 
-    // Handle different email types
+    const resolvedAdminEmail =
+      adminEmail ||
+      process.env.NEXT_PUBLIC_ADMIN_EMAIL ||
+      "chesapeakepharm@gmail.com";
+
+    // 1. Admin notification of new client registration / access request
     if (type === "request") {
-      // Admin notification of new access request
-      if (!adminEmail || !requestData || !requestId) {
+      if (!requestData) {
         return NextResponse.json(
           { error: "Missing required fields for request email" },
           { status: 400 }
         );
       }
 
-      const emailResponse = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          service_id: process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID,
-          template_id: process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID,
-          user_id: process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY,
-          template_params: {
-            to_email: adminEmail,
-            admin_email: adminEmail,
-            user_name: requestData.full_name,
-            user_email: requestData.email,
-            company_name: requestData.company_name,
-            request_id: requestId,
-            submission_date: formatUSDate(new Date().toISOString()),
-            submission_time: formatUSTime(new Date().toISOString())
-          }
-        })
+      const templateId =
+        process.env.NEXT_PUBLIC_EMAILJS_REQUEST_TEMPLATE_ID ||
+        process.env.NEXT_PUBLIC_EMAILJS_TEMPLATE_ID;
+
+      const nowIso = new Date().toISOString();
+      const result = await sendEmailJS(templateId, {
+        to_email: resolvedAdminEmail,
+        admin_email: resolvedAdminEmail,
+        user_name: requestData.full_name,
+        user_email: requestData.email,
+        company_name: requestData.company_name || "N/A",
+        request_id: requestId || "N/A",
+        submission_date: formatUSDate(nowIso),
+        submission_time: formatUSTime(nowIso),
+        action_note:
+          "Please review this registration and accept or reject the admission once the payment part is completed.",
       });
 
-      if (!emailResponse.ok) {
-        const errorData = await emailResponse.json();
-        console.error("EmailJS error:", errorData);
+      if (!result.ok) {
+        console.error("EmailJS error:", result.errorData);
         return NextResponse.json(
-          { error: "Failed to send admin notification email", details: errorData },
-          { status: emailResponse.status }
+          {
+            error: "Failed to send admin notification email",
+            details: result.errorData,
+          },
+          { status: result.status }
         );
+      }
+
+      // Send acknowledgement auto-reply to the client using the Contact Ack template
+      const ackTemplateId = process.env.NEXT_PUBLIC_EMAILJS_CONTACT_ACK_TEMPLATE_ID;
+      if (ackTemplateId && requestData.email) {
+        const ackResult = await sendEmailJS(ackTemplateId, {
+          to_email: requestData.email,
+          user_name: requestData.full_name,
+          user_email: requestData.email,
+          organization: requestData.company_name || "N/A",
+          message: `Access request submitted for ${requestData.company_name || "Chesapeake"}.`,
+          submission_date: formatUSDate(nowIso),
+          submission_time: formatUSTime(nowIso),
+          admin_email: resolvedAdminEmail,
+        });
+
+        if (!ackResult.ok) {
+          console.error("EmailJS client ack error:", ackResult.errorData);
+        }
       }
 
       return NextResponse.json(
         { success: true, message: "Admin notification email sent successfully" },
         { status: 200 }
       );
+    }
 
-    } else if (type === "approval") {
-      // User approval with credentials
-      if (!email || !fullName || !password || !databases || !startDate || !endDate || !loginLink) {
-        return NextResponse.json(
-          { error: "Missing required fields for approval email" },
-          { status: 400 }
+    // 2. Dynamic decision email (approval or rejection) using a single EmailJS template
+    if (type === "approval" || type === "rejection") {
+      const isApproved = type === "approval";
+
+      if (isApproved) {
+        if (
+          !email ||
+          !fullName ||
+          !password ||
+          !databases ||
+          !startDate ||
+          !endDate ||
+          !loginLink
+        ) {
+          return NextResponse.json(
+            { error: "Missing required fields for approval email" },
+            { status: 400 }
+          );
+        }
+      } else {
+        if (!email || !fullName || !reason) {
+          return NextResponse.json(
+            { error: "Missing required fields for rejection email" },
+            { status: 400 }
+          );
+        }
+      }
+
+      const templateId = process.env.NEXT_PUBLIC_EMAILJS_DECISION_TEMPLATE_ID;
+
+      let durationDays = 0;
+      if (isApproved) {
+        const start = new Date(startDate);
+        const end = new Date(endDate);
+        durationDays = Math.max(
+          0,
+          Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
         );
       }
 
-      const start = new Date(startDate);
-      const end = new Date(endDate);
-      const duration = Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
-
-      const emailResponse = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          service_id: process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID,
-          template_id: "access_approval_template", // New template ID for approval
-          user_id: process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY,
-          template_params: {
-            to_email: email,
-            user_name: fullName,
-            databases: databases === "both" ? "DB1 and DB2" : databases,
-            password: password,
-            login_link: loginLink,
-            start_date: formatUSDate(startDate),
-            end_date: formatUSDate(endDate),
-            duration_days: duration,
-            admin_email: process.env.NEXT_PUBLIC_ADMIN_EMAIL || "admin@chesapeakepharma.com"
-          }
-        })
+      const result = await sendEmailJS(templateId, {
+        to_email: email,
+        user_name: fullName,
+        admin_email: resolvedAdminEmail,
+        is_approved: isApproved,
+        is_rejected: !isApproved,
+        status_label: isApproved ? "Approved" : "Rejected",
+        status_title: isApproved
+          ? "Your Access Request Has Been Approved"
+          : "Update on Your Access Request",
+        status_message: isApproved
+          ? "Your registration has been approved. You can now sign in using your generated temporary password below."
+          : "Thank you for your interest. Unfortunately, your access request was not approved at this time.",
+        databases: isApproved
+          ? databases === "both"
+            ? "DB1 and DB2"
+            : databases
+          : "",
+        password: isApproved ? password : "",
+        login_link: isApproved ? loginLink : "",
+        start_date: isApproved ? formatUSDate(startDate) : "",
+        end_date: isApproved ? formatUSDate(endDate) : "",
+        duration_days: isApproved ? durationDays : "",
+        reason: isApproved ? "" : reason,
       });
 
-      if (!emailResponse.ok) {
-        const errorData = await emailResponse.json();
-        console.error("EmailJS approval email error:", errorData);
+      if (!result.ok) {
+        console.error(`EmailJS ${type} email error:`, result.errorData);
         return NextResponse.json(
-          { error: "Failed to send approval email", details: errorData },
-          { status: emailResponse.status }
+          {
+            error: `Failed to send ${type} email`,
+            details: result.errorData,
+          },
+          { status: result.status }
         );
       }
 
       return NextResponse.json(
-        { success: true, message: "Approval email with credentials sent successfully" },
-        { status: 200 }
-      );
-
-    } else if (type === "rejection") {
-      // User rejection notification
-      if (!email || !fullName || !reason) {
-        return NextResponse.json(
-          { error: "Missing required fields for rejection email" },
-          { status: 400 }
-        );
-      }
-
-      const emailResponse = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          service_id: process.env.NEXT_PUBLIC_EMAILJS_SERVICE_ID,
-          template_id: "access_rejection_template", // New template ID for rejection
-          user_id: process.env.NEXT_PUBLIC_EMAILJS_PUBLIC_KEY,
-          template_params: {
-            to_email: email,
-            user_name: fullName,
-            reason: reason,
-            admin_email: process.env.NEXT_PUBLIC_ADMIN_EMAIL || "admin@chesapeakepharma.com"
-          }
-        })
-      });
-
-      if (!emailResponse.ok) {
-        const errorData = await emailResponse.json();
-        console.error("EmailJS rejection email error:", errorData);
-        return NextResponse.json(
-          { error: "Failed to send rejection email", details: errorData },
-          { status: emailResponse.status }
-        );
-      }
-
-      return NextResponse.json(
-        { success: true, message: "Rejection email sent successfully" },
+        {
+          success: true,
+          message: isApproved
+            ? "Approval email with credentials sent successfully"
+            : "Rejection email sent successfully",
+        },
         { status: 200 }
       );
     }
 
-    return NextResponse.json(
-      { error: "Invalid email type" },
-      { status: 400 }
-    );
-
+    return NextResponse.json({ error: "Invalid email type" }, { status: 400 });
   } catch (error) {
     console.error("Error in email API route:", error);
     return NextResponse.json(
-      { error: "Internal server error", details: error instanceof Error ? error.message : "Unknown error" },
+      {
+        error: "Internal server error",
+        details: error instanceof Error ? error.message : "Unknown error",
+      },
       { status: 500 }
     );
   }

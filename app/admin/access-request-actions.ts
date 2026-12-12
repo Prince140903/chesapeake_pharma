@@ -620,8 +620,7 @@ export async function completeAccessApprovalAction(
           type: "approval",
           email: accessRequest.email,
           fullName: accessRequest.full_name,
-          // Don't send plaintext password
-          // Instead send recovery link for secure password setup
+          password: tempPassword,
           recoveryLink: recoveryLink,
           databases: assignedDatabase,
           startDate: startDate.toISOString(),
