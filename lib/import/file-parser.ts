@@ -134,25 +134,30 @@ function parseCSVLine(line: string): string[] {
 }
 
 /**
- * Parse XLSX file using a simple library approach
- * For production, use 'xlsx' or 'exceljs' package
+ * Parse XLSX file using SheetJS library
  */
 async function parseXLSX(buffer: Buffer): Promise<{ headers: string[]; rows: Record<string, any>[] }> {
-  // Placeholder: In production environment with xlsx package installed,
-  // use: const XLSX = require('xlsx');
-  // For now, we'll create a helper that can be expanded
+  const XLSX = require("xlsx");
 
-  // For the MVP, return error indicating XLSX support requires external library
-  // In actual implementation with 'xlsx' package:
-  // const XLSX = require('xlsx');
-  // const workbook = XLSX.read(buffer, { type: 'buffer' });
-  // const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-  // const data = XLSX.utils.sheet_to_json(worksheet);
+  const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
+  const sheetName = workbook.SheetNames[0];
+  const worksheet = workbook.Sheets[sheetName];
 
-  throw new Error(
-    "XLSX parsing requires 'xlsx' package. Please install: npm install xlsx. " +
-    "For now, please convert XLSX to CSV and upload the CSV file."
-  );
+  const data = XLSX.utils.sheet_to_json(worksheet, { defval: "", blankrows: false });
+
+  if (data.length === 0) {
+    throw new Error("XLSX file is empty");
+  }
+
+  const headers = Object.keys(data[0]);
+
+  const rows = data.map((row: Record<string, any>, index: number) => {
+    const rowWithNumber: Record<string, any> = { ...row };
+    rowWithNumber.__rowNumber__ = index + 2;
+    return rowWithNumber;
+  });
+
+  return { headers, rows };
 }
 
 /**
